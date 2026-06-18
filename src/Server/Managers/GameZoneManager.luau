@@ -52,10 +52,15 @@ function GameZoneManager:_setupZone()
 		end
 
 		for _, player in zone:getPlayers() do
-			if not RoundManager:IsPlayerInActiveMatch(player) then
-				-- Not in the game / in choosing mode -> eject to spawn.
-				teleportToSpawn(player)
+			if RoundManager:IsPlayerInActiveMatch(player) then
+				continue
 			end
+			-- Leave players alone while they're deciding to respawn / leave.
+			if RoundManager:HasPendingEliminationChoice(player) then
+				continue
+			end
+			-- Not in the game / in choosing mode -> eject to spawn.
+			teleportToSpawn(player)
 		end
 	end
 end

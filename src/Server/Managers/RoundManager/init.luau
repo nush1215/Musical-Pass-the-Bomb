@@ -1366,6 +1366,13 @@ function RoundManager:IsPlayerInActiveMatch(player: Player): boolean
 	return self:IsMatchActive() and self:IsPlayerAlive(player)
 end
 
+-- True while a player is being shown (or hasn't yet answered) the post-elimination
+-- "Respawn" / "Leave" prompt.
+function RoundManager:HasPendingEliminationChoice(player: Player): boolean
+	local entry = self._pendingChoices[player]
+	return entry ~= nil and not entry.Resolved
+end
+
 function RoundManager:GetAlivePlayers(): { Player }
 	local alive = {}
 	for _, player in self._alive do
