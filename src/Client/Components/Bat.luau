@@ -8,8 +8,12 @@ local Players = game:GetService("Players")
 local Packages = ReplicatedStorage.Packages
 local BridgeNet2 = require(Packages.BridgeNet2)
 local Component = require(Packages.Component)
-local RaycastHitbox = require(Packages.RaycastHitbox)
 local Trove = require(Packages.Trove)
+
+-- Shared
+local Shared = ReplicatedStorage.Shared
+local Hitbox = require(Shared.Hitbox)
+local BatCombat = require(Shared.Config.BatCombat)
 
 -- Local Player
 local LocalPlayer = Players.LocalPlayer
@@ -18,11 +22,11 @@ local PER_SWING_CD = 0.25
 local MAX_SWING_SET = 2
 local PER_SET_CD = 1
 local SET_ALLOWANCE = 1.5
-local SWING_DURATION = 0.35
 
 -- Controllers
 local AnimationController = require(script.Parent.Parent.Controllers.AnimationController)
 local SoundController = require(script.Parent.Parent.Controllers.SoundController)
+local CameraController = require(script.Parent.Parent.Controllers.CameraController)
 
 --
 local Bat = Component.new({
@@ -45,31 +49,52 @@ function Bat:Construct()
 		return
 	end
 
-	local hitbox = RaycastHitbox.new(self.Instance)
-	hitbox.Visualizer = false
-	hitbox.DetectionMode = RaycastHitbox.DetectionMode.Default
+	self._swingEndsAt = 0
+	self._hitThisSwing = {} :: { [Player]: boolean }
 
-	local params = RaycastParams.new()
-	params.FilterType = Enum.RaycastFilterType.Exclude
-	params.FilterDescendantsInstances = { LocalPlayer.Character }
-	hitbox.RaycastParams = params
-
-	self._hitbox = hitbox
-	self._cleaner:Add(function()
-		hitbox:Destroy()
-	end)
-
-	self._cleaner:Add(LocalPlayer.CharacterAdded:Connect(function(character)
-		params.FilterDescendantsInstances = { character }
-	end))
-
-	hitbox.OnHit:Connect(function(_hit, humanoid)
-		local targetCharacter = humanoid and humanoid.Parent
-		local targetPlayer = targetCharacter and Players:GetPlayerFromCharacter(targetCharacter)
-		if targetPlayer and targetPlayer ~= LocalPlayer then
-			RequestBatHit:Fire({ TargetUserId = targetPlayer.UserId })
+	-- Sweeps a generous box in front of the character and predicts hits:
+	-- fires the server request and plays instant local feedback. The server
+	-- stays authoritative for the knockback.
+	local function performSweep()
+		local character = LocalPlayer.Character
+		local rootPart = character and character:FindFirstChild("HumanoidRootPart")
+		if not character or not rootPart then
+			return
 		end
-	end)
+
+		local boxCFrame = rootPart.CFrame * BatCombat.HITBOX_OFFSET
+		local models = Hitbox.HitBounds(boxCFrame, BatCombat.HITBOX_SIZE, { character })
+
+		for _, model in models do
+			local targetPlayer = Players:GetPlayerFromCharacter(model)
+			if not targetPlayer or targetPlayer == LocalPlayer or self._hitThisSwing[targetPlayer] then
+				continue
+			end
+
+			local humanoid = model:FindFirstChildOfClass("Humanoid")
+			if not humanoid or humanoid.Health <= 0 then
+				continue
+			end
+
+			self._hitThisSwing[targetPlayer] = true
+			RequestBatHit:Fire({ TargetUserId = targetPlayer.UserId })
+
+			-- Instant local feedback; the server plays the hit sound to
+			-- everyone except us.
+			SoundController:PlaySound("SwingHit", rootPart, { PlaybackSpeed = Random.new():NextNumber(0.8, 1.2) })
+			CameraController:ShakeCustom(1.5, 10, 0, 0.4)
+		end
+	end
+
+	self._performSweep = performSweep
+
+	self._cleaner:Add(RunService.Heartbeat:Connect(function()
+		if not isEquipped or os.clock() > self._swingEndsAt then
+			return
+		end
+
+		performSweep()
+	end))
 
 	local function lockCamera()
 		isEquipped = true
@@ -102,7 +127,8 @@ function Bat:Construct()
 
 	self._cleaner:Add(self.Instance.Unequipped:Connect(function()
 		AnimationController:StopAnimation("BatIdle")
-		hitbox:HitStop()
+		self._swingEndsAt = 0
+		table.clear(self._hitThisSwing)
 		unlockCamera()
 	end))
 
@@ -157,7 +183,12 @@ function Bat:Construct()
 		local swingAnim = self._swingCount % 2 == 1 and "BatRightSwing" or "BatLeftSwing"
 		AnimationController:PlayAnimation(swingAnim)
 		SoundController:PlaySound("Swing", rootPart, { PlaybackSpeed = Random.new():NextNumber(1, 1.2) }, nil, true)
-		hitbox:HitStart(SWING_DURATION)
+
+		-- Open the hit window immediately and sweep once right away so
+		-- point-blank hits register the same frame as the click.
+		table.clear(self._hitThisSwing)
+		self._swingEndsAt = now + BatCombat.SWING_DURATION
+		self._performSweep()
 
 		if self._swingCount < MAX_SWING_SET then
 			return

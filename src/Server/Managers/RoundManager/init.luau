@@ -935,9 +935,10 @@ function RoundManager:_handleRespawnProductPromptFinished(player: Player, produc
 		return
 	end
 
+	-- Cancelling the respawn purchase keeps the buyer on the prompt; they can
+	-- still buy it again, take Revenge, Leave, or let the timer run out.
 	entry.PurchasePending = false
 	entry.ProductId = nil
-	self:_resolveEliminationChoice(player, "Leave")
 end
 
 function RoundManager:_requestPaidRevenge(player: Player)

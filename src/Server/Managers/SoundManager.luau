@@ -40,7 +40,7 @@ function SoundManager:PlayFromRandomPlayerToPlayers(
 	self.PlayRandomSoundEvent:Fire(BridgeNet2.AllPlayers(), { folderName, { location, customProperties, limit } })
 end
 
-function SoundManager:ReplicateSounds(fromPlayer: Player, params: { string })
+function SoundManager:ReplicateSounds(fromPlayer: Player, params: { any })
 	self.PlaySoundEvent:Fire(BridgeNet2.PlayersExcept({ fromPlayer }), params)
 end
 

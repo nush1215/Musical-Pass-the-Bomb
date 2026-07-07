@@ -100,6 +100,36 @@ function Hitbox.Hit(cframe: CFrame, size: Vector3, ignoreHits: { Model }?, bindT
 	return characterHits
 end
 
+-- Attempts to get all the character models within an oriented box, without
+-- creating a proxy part. Target parts are matched by their bounding box,
+-- which is intentionally more generous than exact geometry.
+-- @param cframe The CFrame position and rotation of the box
+-- @param size The Vector3 size of the box
+-- @param ignoreHits Optional array of character models to ignore
+-- @returns Array of character models that were hit
+function Hitbox.HitBounds(cframe: CFrame, size: Vector3, ignoreHits: { Model }?): { Model }
+	local params = createOverlapParams(ignoreHits)
+	local overlappingParts = workspace:GetPartBoundsInBox(cframe, size, params)
+
+	if DEBUG_MODE then
+		local viz = Instance.new("Part")
+		viz.Anchored = true
+		viz.CanCollide = false
+		viz.CanQuery = false
+		viz.CanTouch = false
+		viz.Transparency = 0.7
+		viz.Color = Color3.fromRGB(255, 60, 60)
+		viz.Size = size
+		viz.CFrame = cframe
+		viz.Parent = workspace
+		task.delay(DEBUG_DELAY, function()
+			viz:Destroy()
+		end)
+	end
+
+	return extractCharacters(overlappingParts, ignoreHits)
+end
+
 -- Attempts to get all the character models within a given part's bounds
 -- @param part The BasePart to use as the hitbox
 -- @param ignoreHits Optional array of character models to ignore

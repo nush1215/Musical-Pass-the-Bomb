@@ -11,6 +11,7 @@ local BridgeNet2 = require(Packages.BridgeNet2)
 -- Shared
 local Shared = ReplicatedStorage.Shared
 local BatSkins = require(Shared.Config.BatSkins)
+local BatCombat = require(Shared.Config.BatCombat)
 
 -- Assets
 local Assets = ReplicatedStorage.Assets
@@ -21,8 +22,9 @@ local COMPONENT_TAG = "Bat"
 local OWNER_ATTRIBUTE = "OwnerId"
 local EQUIPPED_SKIN_ATTRIBUTE = "EquippedBatSkin"
 local REQUEST_COOLDOWN = 0.1
-local VALID_RANGE = 8
-local MIN_FORWARD_DOT = 0.2
+local VALID_RANGE = BatCombat.VALID_RANGE
+local MIN_FORWARD_DOT = BatCombat.MIN_FORWARD_DOT
+local CLOSE_RANGE_DOT_BYPASS = BatCombat.CLOSE_RANGE_DOT_BYPASS
 local KNOCKBACK_SPEED = 40
 local KNOCKBACK_UP_SPEED = 10
 local KNOCKBACK_DURATION = 0.18
@@ -33,6 +35,7 @@ local EQUIPPED_JUMPPOWER = 0
 --
 local RoundManager
 local SoundManager
+local EffectManager
 
 --
 local BatManager = {
@@ -259,8 +262,15 @@ function BatManager:_canBatHit(attacker: Player, target: Player): boolean
 
 	local offset = targetRoot.Position - attackerRoot.Position
 	local flatOffset = Vector3.new(offset.X, 0, offset.Z)
-	if flatOffset.Magnitude <= 0 or flatOffset.Magnitude > VALID_RANGE then
+	local flatDistance = flatOffset.Magnitude
+	if flatDistance <= 0 or flatDistance > VALID_RANGE then
 		return false
+	end
+
+	-- At melee range the server's lagged view of the attacker's facing is
+	-- noise; the client hitbox is already front-only. Skip the angle check.
+	if flatDistance <= CLOSE_RANGE_DOT_BYPASS then
+		return true
 	end
 
 	local look = attackerRoot.CFrame.LookVector
@@ -325,12 +335,20 @@ function BatManager:_handleBatHit(attacker: Player, payload: any)
 	end
 
 	self:_pushTarget(attackerRoot, targetRoot)
-	SoundManager:PlayToPlayers("SwingHit", attackerRoot, { PlaybackSpeed = Random.new():NextNumber(0.8, 1.2) })
+	-- The attacker already played a predicted hit sound locally; only the
+	-- other players get the server-confirmed sound, at the impact point.
+	SoundManager:ReplicateSounds(attacker, {
+		"SwingHit",
+		targetRoot,
+		{ PlaybackSpeed = Random.new():NextNumber(0.8, 1.2) },
+	})
+	EffectManager.RunEffect:Fire(target, { "BatHitShake", {} })
 end
 
 function BatManager:OnInit()
 	RoundManager = require(script.Parent.RoundManager)
 	SoundManager = require(script.Parent.SoundManager)
+	EffectManager = require(script.Parent.EffectManager)
 end
 
 function BatManager:OnStart()

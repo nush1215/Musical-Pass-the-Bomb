@@ -386,7 +386,14 @@ function ShopManager:OnInit()
 		self:_onPurchaseGamepass(...)
 	end)
 
-	MarketplaceService.PromptProductPurchaseFinished:Connect(function(player: Player, productId: number, wasPurchased: boolean)
+	MarketplaceService.PromptProductPurchaseFinished:Connect(function(userId: number, productId: number, wasPurchased: boolean)
+		-- Roblox fires this event with a numeric userId (NOT a Player), unlike
+		-- PromptGamePassPurchaseFinished / PromptPurchaseFinished. Resolve it to a
+		-- Player so downstream listeners (keyed by Player) can find their state.
+		local player = Players:GetPlayerByUserId(userId)
+		if not player then
+			return
+		end
 		clearGiftTracking(player)
 
 		local productData = Products.GetProductFromProductId(productId)
