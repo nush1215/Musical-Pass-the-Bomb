@@ -7,7 +7,7 @@
 return {
 	-- Client swing hitbox: oriented box swept in front of the HumanoidRootPart
 	-- every Heartbeat while a swing is active.
-	HITBOX_SIZE = Vector3.new(5, 4, 6),
+	HITBOX_SIZE = Vector3.new(5, 4, 4),
 	HITBOX_OFFSET = CFrame.new(0, 0, -4), -- box center, root-relative; spans 0.5-7.5 studs ahead
 	SWING_DURATION = 0.35,
 
