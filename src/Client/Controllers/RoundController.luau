@@ -75,6 +75,7 @@ local SoundController
 local PlayerDataController
 local AnimationController
 local AbilitiesController
+local PolicyController
 
 --
 local RoundController = {
@@ -1096,6 +1097,7 @@ function RoundController:OnInit()
 	AnimationController = require(script.Parent.AnimationController)
 	PlayerDataController = require(script.Parent.PlayerDataController)
 	AbilitiesController = require(script.Parent.AbilitiesController)
+	PolicyController = require(script.Parent.PolicyController)
 
 	--
 	self.GameUI = PlayerGui:WaitForChild("GameUI")
@@ -1141,6 +1143,71 @@ function RoundController:OnInit()
 	UIController:BindButtonClick(self.GameUI.Bottom.Abilities, function()
 		UIController:OpenFrame(self.AbilitiesUI.Holder)
 	end, true)
+
+	-- Random Ability HUD widget: roll a random ability for Robux. Visible only while
+	-- the local player is an active in-match participant AND policy allows paid random
+	-- items; DiscountText shows while the once-per-day discount is available.
+	local randomAbility = self.GameUI:WaitForChild("RandomAbility")
+
+	local randomAbilityInMatch = false
+	local canRandomItem = false
+	local function updateRandomAbilityVisible()
+		randomAbility.Visible = randomAbilityInMatch and canRandomItem
+	end
+	updateRandomAbilityVisible()
+
+	AbilitiesController.OnDisplayToggled:Connect(function(shown: boolean)
+		randomAbilityInMatch = shown
+		updateRandomAbilityVisible()
+	end)
+
+	-- Policy resolves async and never changes mid-session; :CanRandomItem() yields
+	-- until it's known, so read it off the main flow.
+	task.spawn(function()
+		canRandomItem = PolicyController:CanRandomItem()
+		updateRandomAbilityVisible()
+	end)
+
+	local function updateRandomAbilityDiscount()
+		PlayerDataController:GetReplica():andThen(function(replica)
+			local expiresAt = (replica.Data.FirstPurchaseOfTheDay or {}).RandomAbility
+			randomAbility.DiscountText.Visible = not expiresAt or expiresAt <= os.time()
+		end)
+	end
+	updateRandomAbilityDiscount()
+
+	-- Re-evaluate when the daily flag changes (after a discounted buy) and again
+	-- after it expires, so the discount reappears without a rejoin.
+	PlayerDataController:GetReplica():andThen(function(replica)
+		replica:OnChange(function(_action, path)
+			if path and path[1] == "FirstPurchaseOfTheDay" then
+				updateRandomAbilityDiscount()
+			end
+		end)
+	end)
+
+	task.spawn(function()
+		while randomAbility.Parent do
+			task.wait(60)
+			updateRandomAbilityDiscount()
+		end
+	end)
+
+	UIController:BindButtonClick(randomAbility.Button, function()
+		AbilitiesController:RequestRandomAbility()
+	end, true, false, { ShowFrame = randomAbility })
+
+	-- "Rolling" animation: cycle the blacked-out Icon through ability icons every
+	-- 2–3s. Only .Image is swapped, so the ImageLabel's silhouette tint is kept.
+	local abilityIcons = AbilitiesController:GetAbilityIcons()
+	if #abilityIcons > 0 then
+		task.spawn(function()
+			while randomAbility.Parent do
+				randomAbility.Icon.Image = abilityIcons[math.random(1, #abilityIcons)]
+				task.wait(math.random(20, 30) / 10) -- 2.0–3.0s
+			end
+		end)
+	end
 end
 
 function RoundController:OnStart()

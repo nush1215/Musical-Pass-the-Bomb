@@ -6,6 +6,7 @@ local Players = game:GetService("Players")
 local Packages = ReplicatedStorage.Packages
 local BridgeNet2 = require(Packages.BridgeNet2)
 local Spr = require(Packages.Spr)
+local Signal = require(Packages.Signal)
 
 -- Local Player
 local LocalPlayer = Players.LocalPlayer
@@ -29,8 +30,12 @@ local AbilitiesController = {
 	UseAbilityEvent = BridgeNet2.ReferenceBridge("UseAbility"),
 	OnUseAbilityEvent = BridgeNet2.ReferenceBridge("OnUseAbility"),
 	RequestAbilityPurchaseEvent = BridgeNet2.ReferenceBridge("RequestAbilityPurchase"),
+	RequestRandomAbilityEvent = BridgeNet2.ReferenceBridge("RequestRandomAbility"),
+
+	OnDisplayToggled = Signal.new(),
 
 	_abilities = {},
+	_abilityIcons = nil :: { string }?,
 	_timerRevealActive = false,
 	_timerRevealThread = nil :: thread?,
 	_timerRevealConnections = {},
@@ -41,6 +46,8 @@ function AbilitiesController:ToggleDisplay(toggle: boolean)
 	local display = ui.Display
 
 	Spr.target(display, 0.8, 2.5, { Position = toggle and UDim2.fromScale(0.94, 0.5) or UDim2.fromScale(1.2, 0.5) })
+
+	self.OnDisplayToggled:Fire(toggle)
 end
 
 function AbilitiesController:ToggleUI(toggle: boolean)
@@ -131,6 +138,25 @@ function AbilitiesController:RequestAbilityPurchase(ability: string, selectedUse
 	else
 		self.RequestAbilityPurchaseEvent:Fire(ability)
 	end
+end
+
+function AbilitiesController:RequestRandomAbility()
+	self.RequestRandomAbilityEvent:Fire()
+end
+
+-- Ability icons used for the RandomAbility "rolling" animation (cached).
+function AbilitiesController:GetAbilityIcons(): { string }
+	if not self._abilityIcons then
+		self._abilityIcons = {}
+		for _, abilityFolder in Abilities:GetChildren() do
+			local config = require(abilityFolder.Config)
+			if config.Icon then
+				table.insert(self._abilityIcons, config.Icon)
+			end
+		end
+	end
+
+	return self._abilityIcons
 end
 
 function AbilitiesController:RequestUseAbility(ability: string, selectedUserId: number?)

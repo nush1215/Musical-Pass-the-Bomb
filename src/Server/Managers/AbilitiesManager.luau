@@ -11,6 +11,11 @@ local Signal = require(Packages.Signal)
 -- Abilities
 local AbilitiesModules = ReplicatedStorage.Shared.Abilities
 
+-- Shared / Modules
+local RandomUtil = require(ReplicatedStorage.Shared.RandomUtil)
+local RandomAbility = require(ReplicatedStorage.Shared.Config.RandomAbility)
+local ServerRandom = require(script.Parent.Parent.Modules.ServerRandom)
+
 --
 local NotificationManager
 local PlayerDataManager
@@ -25,12 +30,16 @@ local REQUEST_THROTTLE_NOTIFY_SECONDS = 1.5
 local DEFAULT_ABILITY_COOLDOWN_SECONDS = 3
 local MIN_ABILITY_COOLDOWN_SECONDS = 1
 
+local RANDOM_ABILITY_PRODUCT_ID = "RandomAbility"
+local RANDOM_ABILITY_DISCOUNT_PRODUCT_ID = "FirstRandomAbilityOfTheDay"
+
 --
 local AbilitiesManager = {
 	UseAbilityEvent = BridgeNet2.ReferenceBridge("UseAbility"),
 	OnUseAbilityEvent = BridgeNet2.ReferenceBridge("OnUseAbility"),
 	RequestAbilityPurchaseEvent = BridgeNet2.ReferenceBridge("RequestAbilityPurchase"),
 	RequestPurchaseAbilityWithCurrencyEvent = BridgeNet2.ReferenceBridge("RequestPurchaseAbilityWithCurrency"),
+	RequestRandomAbilityEvent = BridgeNet2.ReferenceBridge("RequestRandomAbility"),
 
 	OnAbilityUsed = Signal.new(),
 
@@ -529,6 +538,84 @@ function AbilitiesManager:_handleRobuxAbilityPurchased(player: Player, ability: 
 end
 
 ----------------------------------------------------------------
+-- Random Ability
+----------------------------------------------------------------
+
+-- Rolls a weighted-random ability. Coin abilities are common; the Robux-only
+-- ones are rare drops. Auto-uses the roll when the player is alive in a match and
+-- it can actually fire; otherwise adds it to inventory.
+function AbilitiesManager:GrantRandomAbility(player: Player): string?
+	if not isValidPlayer(player) then
+		return nil
+	end
+
+	local pool = {}
+	for _, entry in RandomAbility.GetPool() do
+		table.insert(pool, { entry.Ability, entry.Weight })
+	end
+
+	if #pool == 0 then
+		return nil
+	end
+
+	local rolled = RandomUtil.GetResultFromWeight(pool, ServerRandom.MakeRNG("RandomAbility"))
+	if not rolled then
+		return nil
+	end
+
+	local abilityEntry = self._abilities[rolled]
+	local abilityConfig = abilityEntry.Config
+
+	-- Auto-use only when it can actually fire: alive in a match, no target needed
+	-- (a random roll never has a selected target), and off cooldown. Otherwise the
+	-- ability is stored for later use.
+	local canAutoUse = RoundManager:IsPlayerInActiveMatch(player)
+		and not abilityConfig.SelectPlayer
+		and getCooldownLeft(self._cooldowns, player, rolled) <= 0
+
+	if canAutoUse and self:_runAbility(player, rolled, abilityEntry) then
+		notify(
+			player,
+			`You rolled and used <font color="#ffd400">{getAbilityName(rolled, abilityConfig)}</font>!`,
+			"RobuxPurchase"
+		)
+		return rolled
+	end
+
+	self:AddPlayerAbility(player, rolled)
+	notify(player, `You rolled <font color="#ffd400">{getAbilityName(rolled, abilityConfig)}</font>!`, "RobuxPurchase")
+	return rolled
+end
+
+-- Client "roll a random ability" request: prompt the discounted product when the
+-- daily discount is available, otherwise the full-price product.
+function AbilitiesManager:RequestRandomAbilityPurchase(player: Player)
+	if not isValidPlayer(player) then
+		return
+	end
+
+	local hasData, playerData = PlayerDataManager:GetPlayerData(player):await()
+	if not hasData then
+		return
+	end
+
+	local expiresAt = 0
+	if
+		typeof(playerData.FirstPurchaseOfTheDay) == "table"
+		and typeof(playerData.FirstPurchaseOfTheDay.RandomAbility) == "number"
+	then
+		expiresAt = playerData.FirstPurchaseOfTheDay.RandomAbility
+	end
+
+	local productId = RANDOM_ABILITY_PRODUCT_ID
+	if expiresAt <= os.time() then
+		productId = RANDOM_ABILITY_DISCOUNT_PRODUCT_ID
+	end
+
+	ShopManager:AttemptProductPurchase(player, productId)
+end
+
+----------------------------------------------------------------
 -- Lifecycle
 ----------------------------------------------------------------
 
@@ -583,6 +670,10 @@ function AbilitiesManager:OnStart()
 
 	self.RequestPurchaseAbilityWithCurrencyEvent:Connect(function(player: Player, abilityPayload: any)
 		self:PurchaseAbilityWithCurrency(player, abilityPayload)
+	end)
+
+	self.RequestRandomAbilityEvent:Connect(function(player: Player)
+		self:RequestRandomAbilityPurchase(player)
 	end)
 
 	ShopManager.PlayerPurchased:Connect(function(player: Player, productId: string)

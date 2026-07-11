@@ -127,6 +127,38 @@ Products.Data = {
 		end,
 	},
 
+	------------ [[ Random Ability ]] -------------
+	{
+		Id = "RandomAbility",
+		Name = "Random Ability",
+		Type = "Core",
+		PurchaseOnce = false,
+		ProductId = 3609270175, -- normal-price Random Ability dev product
+		Callback = function(player: Player)
+			if RunService:IsClient() then
+				return
+			end
+
+			AbilitiesManager:GrantRandomAbility(player)
+		end,
+	},
+
+	{
+		Id = "FirstRandomAbilityOfTheDay",
+		Name = "First Random Ability of the Day",
+		Type = "Core",
+		PurchaseOnce = false,
+		ProductId = 3609270143, -- discounted first-daily Random Ability dev product
+		Callback = function(player: Player)
+			if RunService:IsClient() then
+				return
+			end
+
+			AbilitiesManager:GrantRandomAbility(player)
+			PlayerDataManager:SetPlayerDataKey(player, { "FirstPurchaseOfTheDay", "RandomAbility" }, os.time() + 24 * 60 * 60)
+		end,
+	},
+
 	------------ [[ Abilities ]] -------------
 	{
 		Id = "Nuke",
